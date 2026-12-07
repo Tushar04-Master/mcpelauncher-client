@@ -1,13 +1,20 @@
 #pragma once
 
 #include <cstddef>
+#include <vector>
 #include <unordered_map>
 #include <string>
 
 class GLCorePatch {
 private:
     static bool enabled;
-    static std::unordered_map<unsigned int, unsigned int> vaoMap;
+    // Program handles are small dense ids in practice, so this is indexed by program
+    // directly instead of hashing on every glUseProgram. 0 means "no VAO yet".
+    static std::vector<unsigned int> vaoMap;
+    // The VAO this patch currently has bound. Safe to cache because the game imports
+    // no VAO functions at all (verified against libminecraftpe.so) - glLinkProgram and
+    // glUseProgram below are the only code that can change the bound vertex array.
+    static unsigned int lastBoundVAO;
     static std::pair<int, unsigned int> buffers[2];
 
     static void (*glGenVertexArrays)(int n, unsigned int *arrays);

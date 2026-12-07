@@ -8,7 +8,8 @@
 #include <stdexcept>
 
 bool GLCorePatch::enabled = false;
-std::unordered_map<unsigned int, unsigned int> GLCorePatch::vaoMap;
+std::vector<unsigned int> GLCorePatch::vaoMap;
+unsigned int GLCorePatch::lastBoundVAO = 0;
 std::pair<int, unsigned int> GLCorePatch::buffers[2] = {{0x8892, 0}, {0x8893, 0}};
 void (*GLCorePatch::glGenVertexArrays)(int n, unsigned int *arrays);
 void (*GLCorePatch::glBindVertexArray)(unsigned int array);
@@ -75,14 +76,30 @@ void GLCorePatch::glLinkProgram(unsigned int program) {
     unsigned int vertexArr;
     glGenVertexArrays(1, &vertexArr);
     glBindVertexArray(vertexArr);
+    if(vaoMap.size() <= program)
+        vaoMap.resize(program + 1, 0);
     vaoMap[program] = vertexArr;
+    // we just bound it
+    lastBoundVAO = vertexArr;
 }
 
 void GLCorePatch::glUseProgram(unsigned int program) {
     glUseProgram_orig(program);
 
     if(program != 0) {
-        glBindVertexArray(vaoMap.at(program));
+        // Flat lookup instead of vaoMap.at(program): no hash, and a program that somehow
+        // never went through glLinkProgram gets its own VAO rather than throwing.
+        if(vaoMap.size() <= program)
+            vaoMap.resize(program + 1, 0);
+        unsigned int vertexArr = vaoMap[program];
+        if(vertexArr == 0) {
+            glGenVertexArrays(1, &vertexArr);
+            vaoMap[program] = vertexArr;
+        }
+        if(vertexArr != lastBoundVAO) {
+            glBindVertexArray(vertexArr);
+            lastBoundVAO = vertexArr;
+        }
         for(auto &e : GLCorePatch::buffers)
             glBindBuffer_orig(e.first, e.second);
     }
