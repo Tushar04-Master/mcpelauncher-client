@@ -70,7 +70,16 @@ if (ENABLE_ERROR_WINDOW)
 endif()
 
 if(USE_SNMALLOC)
-    target_link_libraries(mcpelauncher-client PRIVATE snmalloc)
+    # Keep the plain signature: every other target_link_libraries call for this
+    # target above is plain, and CMP0023 rejects mixing the two forms.
+    target_link_libraries(mcpelauncher-client snmalloc)
+    # snmalloc 0.6.1 writes `Config::Backend::template get_metaentry(...)`, which
+    # clang diagnoses with -Wmissing-template-arg-list-after-template-kw. The
+    # keyword is redundant rather than wrong, so silence it for this one file.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set_source_files_properties(${snmalloc_ext_SOURCE_DIR}/src/snmalloc/override/new.cc
+                PROPERTIES COMPILE_OPTIONS "-Wno-missing-template-arg-list-after-template-kw")
+    endif()
     target_sources(mcpelauncher-client PRIVATE ${snmalloc_ext_SOURCE_DIR}/src/snmalloc/override/new.cc)
 endif()
 option(USE_IMGUI "use imgui for an overlay ui" ON)
