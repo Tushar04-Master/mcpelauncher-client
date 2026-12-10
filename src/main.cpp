@@ -97,7 +97,15 @@ std::string normalizePath(const std::string& path) {
 }
 
 #ifdef __APPLE__
+// The patched GLFW (minecraft-linux/glfw) defines these as strong symbols and
+// dlopens them for its EGL/GLES contexts. Declaring them weak here overrides
+// them, which is how the launcher points GLFW at the mvk-angle (ANGLE-Vulkan +
+// MoltenVK) build instead of the rpath-resolved Metal ANGLE in Frameworks/.
+// Both have to be overridden together: GLFW matches the "lib" prefix of the
+// two sonames against each other, and the EGL/GLES pair has to come from the
+// same ANGLE build.
 extern "C" __attribute__((weak)) const char * elg_lib = "";
+extern "C" __attribute__((weak)) const char * gles_lib = "";
 #endif
 
 static std::string getOptionsPath() {
@@ -251,12 +259,22 @@ int main(int argc, char* argv[]) {
     if(MinecraftVersion::isAtLeast(1, 26, 10, 0)) {
         std::string appdir = PathHelper::getAppDir();
         std::string libEGL = appdir + "/../Frameworks/mvk-angle/libEGL.dylib";
+        std::string libGLESv2 = appdir + "/../Frameworks/mvk-angle/libGLESv2.dylib";
         std::string MoltenVK_icd = appdir + "/../Frameworks/mvk-angle/MoltenVK_icd.json";
-        if(FileUtil::exists(libEGL) && FileUtil::exists(MoltenVK_icd)) {
+        // elg_lib and gles_lib are overridden together, so a partially
+        // provisioned mvk-angle dir falls back to the Metal ANGLE pair as a
+        // whole rather than mixing EGL from one ANGLE build with GLES from
+        // the other.
+        if(FileUtil::exists(libEGL) && FileUtil::exists(libGLESv2) && FileUtil::exists(MoltenVK_icd)) {
             // Memory leak, but should be ok as onetime allocation
             elg_lib = strdup(libEGL.data());
+            gles_lib = strdup(libGLESv2.data());
             setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true);
             setenv("VK_ICD_FILENAMES", MoltenVK_icd.data(), true);
+            Log::info("Launcher", "ANGLE build: mvk-angle (Vulkan/MoltenVK) for MC >= 1.26.10");
+            Log::info("Launcher", "mvk-angle EGL library: %s", libEGL.data());
+            Log::info("Launcher", "mvk-angle GLES library: %s", libGLESv2.data());
+            Log::info("Launcher", "Vulkan ICD: %s", MoltenVK_icd.data());
             // Vibrant Visuals not fully supported
             properties::property_list properties(':');
             properties::property<int> graphicsMode(properties, "graphics_mode", 2);
@@ -268,8 +286,8 @@ int main(int argc, char* argv[]) {
                 saveOptions(properties);
             }
         } else {
-            Log::error("Launcher", "Failed to find one of '%s' and '%s'", libEGL.data(), MoltenVK_icd.data());
-            Log::error("Launcher", "Expect seeing a black screen, you have been warned");
+            Log::error("Launcher", "Failed to find the mvk-angle ANGLE build ('%s', '%s', '%s')", libEGL.data(), libGLESv2.data(), MoltenVK_icd.data());
+            Log::error("Launcher", "Falling back to the Metal ANGLE build; expect rendering issues on MC >= 1.26.10, you have been warned");
         }
     }
 #endif
