@@ -6,6 +6,7 @@
 class AudioDevice : public FakeJni::JObject {
     SDL_AudioStream* s;
     int maxBufferLen;
+    int bytesPerSecond;
 
 public:
     DEFINE_CLASS_NAME("org/fmod/AudioDevice")

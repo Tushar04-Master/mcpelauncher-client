@@ -1,9 +1,12 @@
 #include "sdl3audio.h"
+#include "sdl3audio_wait.h"
 #include <game_window_manager.h>
 #include <SDL3/SDL.h>
 #include <thread>
 AudioDevice::AudioDevice() {
     s = nullptr;
+    maxBufferLen = 0;
+    bytesPerSecond = 0;
     SDL_Init(SDL_INIT_AUDIO);
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_ICON_NAME, "mcpelauncher-ui-qt");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, "Minecraft");
@@ -22,6 +25,8 @@ FakeJni::JBoolean AudioDevice::init(FakeJni::JInt channels, FakeJni::JInt sample
     spec.format = SDL_AUDIO_S16LE;
     spec.freq = samplerate;
     maxBufferLen = c * d * channels * 2;
+    // S16LE, two bytes per sample.
+    bytesPerSecond = samplerate * channels * 2;
     s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if(s == NULL) {
         auto errormsg = SDL_GetError();
@@ -36,18 +41,16 @@ void AudioDevice::write(std::shared_ptr<FakeJni::JByteArray> data, FakeJni::JInt
     SDL_PutAudioStreamData(s, data->getArray(), length);
     // SDL3 cannot set any max buf size and fmod doesn't feeding data with the correct rate without it
     // appeared as silence and a queue overflow
-    while(SDL_GetAudioStreamQueued(s) > maxBufferLen) {
-        std::this_thread::sleep_for(std::chrono::nanoseconds(1));
-    }
+    audio::waitForAudioQueue([this]() { return SDL_GetAudioStreamQueued(s); }, maxBufferLen,
+                             bytesPerSecond);
 }
 
 void AudioDevice::write2(std::shared_ptr<FakeJni::JShortArray> data, FakeJni::JInt length) {
     SDL_PutAudioStreamData(s, data->getArray(), length * 2);
     // SDL3 cannot set any max buf size and fmod doesn't feeding data with the correct rate without it
     // appeared as silence and a queue overflow
-    while(SDL_GetAudioStreamQueued(s) > maxBufferLen) {
-        std::this_thread::sleep_for(std::chrono::nanoseconds(1));
-    }
+    audio::waitForAudioQueue([this]() { return SDL_GetAudioStreamQueued(s); }, maxBufferLen,
+                             bytesPerSecond);
 }
 
 void AudioDevice::close() {

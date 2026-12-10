@@ -6,6 +6,7 @@
 #include "jni/jni_support.h"
 #include "window_callbacks.h"
 #include "fake_inputqueue.h"
+#include "looper_poll.h"
 
 class FakeLooper {
 private:
@@ -14,26 +15,9 @@ private:
     bool textInput = false;
     int menuSize = 0;
 
-    struct EventEntry {
-        int fd, ident, events;
-        void *data;
-        ALooper_callbackFunc callback;
-
-        EventEntry() : ident(-1), callback(nullptr) {}
-        EventEntry(int fd, int ident, int events, void *data, ALooper_callbackFunc callback) : fd(fd), ident(ident), events(events), data(data), callback(callback) {}
-
-        void fill(int *outFd, void **outData) const {
-            if(outFd)
-                *outFd = fd;
-            if(outData)
-                *outData = data;
-        }
-
-        operator bool const() {
-            return ident != -1;
-        }
-    };
+    using EventEntry = LooperEvent;
     std::vector<EventEntry> androidEvents;
+    std::vector<pollfd> pollFds;
     EventEntry inputEntry;
     FakeInputQueue fakeInputQueue;
 

@@ -6,8 +6,6 @@
 #include "core_patches.h"
 #include "fake_egl.h"
 
-#include <sys/poll.h>
-
 #include <game_window_manager.h>
 #include <log.h>
 #ifdef MCPELAUNCHER_ENABLE_ERROR_WINDOW
@@ -137,24 +135,16 @@ int FakeLooper::pollAll(int timeoutMillis, int *outFd, int *outEvents, void **ou
     }
 
     bool hasCallback = false;
-    
-    for(auto&& androidEvent : androidEvents) {
-        pollfd f;
-        f.fd = androidEvent.fd;
-        f.events = androidEvent.events;
-        if(poll(&f, 1, 0) > 0) {
-            if(androidEvent.callback) {
-                hasCallback = true;
-                androidEvent.callback(androidEvent.fd, androidEvent.events, androidEvent.data);
-            } else {
-                androidEvent.fill(outFd, outData);
-                if(outEvents)
-                    *outEvents = f.revents;
-                return androidEvent.ident;
-            }
-        }
-    }
 
+    // Poll all registered file descriptors with a single syscall instead of
+    // one poll() per descriptor.
+    int fdResult = looperPollAll(androidEvents, pollFds, outFd, outEvents, outData);
+    if (fdResult >= 0) {
+        // A descriptor without a callback is ready, the caller has to handle
+        // it.
+        return fdResult;
+    }
+    hasCallback = fdResult == ALOOPER_POLL_CALLBACK;
     if(inputEntry && fakeInputQueue.hasEvents()) {
         inputEntry.fill(outFd, outData);
         return inputEntry.ident;
