@@ -44,6 +44,9 @@
 #include "glad/glad.h"
 // For getpid
 #include <unistd.h>
+#if defined(__APPLE__) && defined(__aarch64__)
+#include <sys/mman.h>
+#endif
 #include <simpleipc/client/service_client.h>
 #include <daemon_utils/auto_shutdown_service.h>
 #include "settings.h"
@@ -121,6 +124,23 @@ static const char *getAnglePlatform(bool mvkAngle) {
         return forced;
     return mvkAngle ? "vulkan" : "metal";
 }
+
+// T2.1c: V8 wants MAP_JIT pages for its code space on Apple Silicon. Those
+// only exist when the process carries com.apple.security.cs.allow-jit (see
+// macos-jit.entitlements, applied by the packaging flow), so probe once instead
+// of assuming: an unsigned build keeps running --jitless, a signed one runs
+// with the JIT enabled.
+static bool hasJitPages() {
+    void *p = mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
+                   MAP_JIT | MAP_ANON | MAP_PRIVATE, -1, 0);
+    if(p == MAP_FAILED) {
+        Log::info("V8", "MAP_JIT pages are unavailable in this process; running jitless");
+        return false;
+    }
+    munmap(p, 4096);
+    Log::info("V8", "MAP_JIT pages are available; running with the V8 JIT enabled");
+    return true;
+}
 #endif
 
 static std::string getOptionsPath() {
@@ -172,10 +192,13 @@ int main(int argc, char* argv[]) {
     argparser::arg<std::string> sendUri(p, "--uri", "-u", "URI to send to the game");
     argparser::arg<std::string> v8Flags(p, "--v8-flags", "-v8f", "Flags to pass to the v8 engine of the game",
 #if defined(__APPLE__) && defined(__aarch64__)
-                                        // Due to problems with running JIT compiled code without using apple specfic workarounds, we just run javascript via jitless
-                                        "--jitless"
+                                         // Apple Silicon: run with the JIT only when this process has
+                                         // MAP_JIT pages, i.e. when it carries the allow-jit entitlement
+                                         // (macos-jit.entitlements). Unsigned developer builds keep the
+                                         // old --jitless default. Intel/Rosetta stays jitless always.
+                                         hasJitPages() ? "" : "--jitless"
 #else
-                                        ""
+                                         ""
 #endif
     );
     argparser::arg<bool> webrtcdebug(p, "--webrtc-debug", "-drtc", "Enable webrtc debug logging");
