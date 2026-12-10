@@ -106,6 +106,21 @@ std::string normalizePath(const std::string& path) {
 // same ANGLE build.
 extern "C" __attribute__((weak)) const char * elg_lib = "";
 extern "C" __attribute__((weak)) const char * gles_lib = "";
+
+// T2.1a: the ANGLE backend has to match the ANGLE build that is actually loaded.
+// The mvk-angle build (ANGLE-Vulkan + MoltenVK) only has the Vulkan backend, so
+// it must run vulkan; the Metal ANGLE build has no Vulkan backend at all, so
+// asking for one there would black-screen the game. MCPELAUNCHER_ANGLE_PLATFORM
+// (or a pre-set ANGLE_DEFAULT_PLATFORM) forces the value for debugging and fps
+// comparisons, at the user's own risk.
+static const char *getAnglePlatform(bool mvkAngle) {
+    const char *forced = getenv("MCPELAUNCHER_ANGLE_PLATFORM");
+    if(forced == nullptr || forced[0] == '\0')
+        forced = getenv("ANGLE_DEFAULT_PLATFORM");
+    if(forced != nullptr && forced[0] != '\0')
+        return forced;
+    return mvkAngle ? "vulkan" : "metal";
+}
 #endif
 
 static std::string getOptionsPath() {
@@ -269,9 +284,10 @@ int main(int argc, char* argv[]) {
             // Memory leak, but should be ok as onetime allocation
             elg_lib = strdup(libEGL.data());
             gles_lib = strdup(libGLESv2.data());
-            setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true);
+            setenv("ANGLE_DEFAULT_PLATFORM", getAnglePlatform(true), true);
             setenv("VK_ICD_FILENAMES", MoltenVK_icd.data(), true);
             Log::info("Launcher", "ANGLE build: mvk-angle (Vulkan/MoltenVK) for MC >= 1.26.10");
+            Log::info("Launcher", "ANGLE platform: %s", getAnglePlatform(true));
             Log::info("Launcher", "mvk-angle EGL library: %s", libEGL.data());
             Log::info("Launcher", "mvk-angle GLES library: %s", libGLESv2.data());
             Log::info("Launcher", "Vulkan ICD: %s", MoltenVK_icd.data());
@@ -287,6 +303,9 @@ int main(int argc, char* argv[]) {
             }
         } else {
             Log::error("Launcher", "Failed to find the mvk-angle ANGLE build ('%s', '%s', '%s')", libEGL.data(), libGLESv2.data(), MoltenVK_icd.data());
+            // The Metal ANGLE build has no Vulkan backend, so pin the platform
+            // to metal instead of leaving ANGLE to pick one it does not have.
+            setenv("ANGLE_DEFAULT_PLATFORM", getAnglePlatform(false), true);
             Log::error("Launcher", "Falling back to the Metal ANGLE build; expect rendering issues on MC >= 1.26.10, you have been warned");
         }
     }
